@@ -1,0 +1,76 @@
+/* Extensa design tokens. The only file where raw colors are allowed.
+   :host makes them work inside the shadow DOM of YouTube overlays.
+   Sizes are px, not rem: YouTube sets the root font size to 10px. */
+:root, :host, [data-theme="light"] {
+  /* Brand palette */
+  --ext-blue: #55B8F5;
+  --ext-blue-light: #8DD3FF;
+  --ext-blue-pale: #EAF6FF;
+  --ext-blue-deep: #1677B8;
+  --ext-navy: #142B45;
+  --ext-white: #FFFFFF;
+  --ext-grey: #F4F7FA;
+  --ext-slate: #64748B;
+
+  /* Theme roles: components use these, never the palette */
+  --ext-bg: var(--ext-white);
+  --ext-bg-subtle: var(--ext-grey);
+  --ext-surface: var(--ext-white);
+  --ext-selected: var(--ext-blue-pale);
+  --ext-text: var(--ext-navy);
+  --ext-text-muted: #5A6A80; /* Slate, darkened to stay readable on grey and pale blue */
+  --ext-divider: #E2E8F0;
+  --ext-control-border: #8291A5;
+  --ext-accent: #13699F; /* Deep Blue, darkened for text on pale blue */
+  --ext-primary: var(--ext-blue);
+  --ext-primary-hover: var(--ext-blue-light);
+  --ext-on-primary: var(--ext-navy); /* white on Primary Blue is unreadable (2.2:1) */
+  --ext-focus: var(--ext-blue-deep);
+  --ext-positive: #16734A;
+  --ext-negative: #B3383E;
+
+  /* Typography */
+  --ext-font: Inter, Geist, Manrope, "Segoe UI", system-ui, sans-serif;
+  --ext-regular: 400;
+  --ext-medium: 500;
+  --ext-semibold: 600;
+  --ext-text-xs: 11px;
+  --ext-text-sm: 12px;
+  --ext-text-md: 13px;
+  --ext-text-lg: 16px;
+  --ext-text-xl: 20px;
+  --ext-leading: 1.45;
+
+  /* Spacing */
+  --ext-space-1: 4px;
+  --ext-space-2: 8px;
+  --ext-space-3: 12px;
+  --ext-space-4: 16px;
+  --ext-space-6: 24px;
+  --ext-space-8: 32px;
+
+  /* Shape */
+  --ext-radius-sm: 4px;
+  --ext-radius-md: 6px;
+  --ext-radius-lg: 10px;
+  --ext-shadow-sm: 0 1px 2px rgb(20 43 69 / 0.08);
+  --ext-shadow-md: 0 4px 16px rgb(20 43 69 / 0.12);
+  --ext-control-height: 32px;
+}
+
+[data-theme="dark"], :host([data-theme="dark"]) {
+  --ext-bg: #0E1E31;
+  --ext-bg-subtle: #122539;
+  --ext-surface: var(--ext-navy);
+  --ext-selected: #1D3D5E;
+  --ext-text: var(--ext-blue-pale);
+  --ext-text-muted: #A6B8CB;
+  --ext-divider: #27425F;
+  --ext-control-border: #7189A3;
+  --ext-accent: var(--ext-blue-light);
+  --ext-focus: var(--ext-blue-light);
+  --ext-positive: #6FD3A2;
+  --ext-negative: #FF9DA1;
+  --ext-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --ext-shadow-md: 0 4px 16px rgb(0 0 0 / 0.4);
+}

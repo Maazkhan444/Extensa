@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Extensa brand sheet</title>
+<link rel="icon" href="../assets/logo/icon.svg">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+  body { margin: 0; }
+  main { max-width: 860px; margin: auto; padding: var(--ext-space-8) var(--ext-space-6); display: grid; gap: var(--ext-space-6); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--ext-space-4); align-items: center; }
+  .filters { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: var(--ext-space-3); align-items: end; }
+  .swatch { width: 84px; height: 40px; border: 1px solid var(--ext-divider); border-radius: var(--ext-radius-md); }
+  .on-light { background: var(--ext-white); padding: var(--ext-space-3); }
+</style>
+<template>
+  <main>
+    <div><img class="lockup" height="36" alt="Extensa"><p class="ext-muted">Explore Beyond the Views.</p></div>
+    <h2 class="ext-heading">Logo and icon sizes</h2>
+    <div class="row">
+      <span class="on-light"><img src="../assets/logo/logo.svg" height="48" alt="Primary logo"></span>
+      <span class="on-light"><img src="../assets/logo/logo-mono.svg" height="28" alt="Monochrome logo"></span>
+      <img src="../assets/icons/icon-128.png" alt="128px icon"><img src="../assets/icons/icon-48.png" alt="48px icon">
+      <img src="../assets/icons/icon-32.png" alt="32px icon"><img src="../assets/icons/icon-16.png" alt="16px icon">
+    </div>
+    <h2 class="ext-heading">Palette</h2>
+    <div class="row palette"></div>
+    <h2 class="ext-heading">Components (sample data)</h2>
+    <div class="ext-panel filters">
+      <label class="ext-field"><span class="ext-label">Keyword</span><input class="ext-input" value="space documentary"></label>
+      <label class="ext-field"><span class="ext-label">Minimum views</span><input class="ext-input" value="100,000"></label>
+      <label class="ext-field"><span class="ext-label">Uploaded</span><select class="ext-input"><option>Last 30 days</option></select></label>
+      <button class="ext-btn ext-btn-primary">Apply filters</button>
+    </div>
+    <div class="row">
+      <button class="ext-btn ext-btn-primary">Download</button><button class="ext-btn">Export</button>
+      <button class="ext-btn" aria-pressed="true">Long-form</button><button class="ext-btn" disabled>Disabled</button>
+      <span class="ext-badge">4.2x outlier</span>
+    </div>
+    <div class="row">
+      <div class="ext-metric"><span class="ext-label ext-muted">Views</span><span class="ext-metric-value">1,284,090</span><span class="ext-positive">+12.4%</span></div>
+      <div class="ext-metric"><span class="ext-label ext-muted">Views per hour</span><span class="ext-metric-value">3,117</span><span class="ext-negative">-2.1%</span></div>
+    </div>
+    <table class="ext-table">
+      <thead><tr><th>Video</th><th>Channel</th><th class="ext-num">Views</th><th class="ext-num">Outlier</th></tr></thead>
+      <tbody>
+        <tr><td>Sample video one</td><td class="ext-muted">Channel A</td><td class="ext-num">1,284,090</td><td class="ext-num"><span class="ext-badge">4.2x</span></td></tr>
+        <tr aria-selected="true"><td>Sample video two (selected)</td><td class="ext-muted">Channel B</td><td class="ext-num">611,118</td><td class="ext-num"><span class="ext-badge">1.8x</span></td></tr>
+      </tbody>
+    </table>
+  </main>
+</template>
+<body>
+<script>
+  for (const theme of ['light', 'dark']) {
+    const root = document.createElement('div');
+    root.className = 'ext-root';
+    root.dataset.theme = theme;
+    root.append(document.querySelector('template').content.cloneNode(true));
+    root.querySelector('.lockup').src = `../assets/logo/logo-${theme}.svg`;
+    for (const c of ['blue', 'blue-light', 'blue-pale', 'blue-deep', 'navy', 'white', 'grey', 'slate']) {
+      const s = document.createElement('div');
+      s.innerHTML = `<div class="swatch" style="background:var(--ext-${c})"></div><span class="ext-muted">${c}</span>`;
+      root.querySelector('.palette').append(s);
+    }
+    document.body.append(root);
+  }
+</script>
+</body>
+</html>
