@@ -59,6 +59,7 @@
 }
 
 [data-theme="dark"], :host([data-theme="dark"]) {
+  color-scheme: dark; /* native scrollbars, selects and checkboxes */
   --ext-bg: #0E1E31;
   --ext-bg-subtle: #122539;
   --ext-surface: var(--ext-navy);

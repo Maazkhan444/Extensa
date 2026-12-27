@@ -1,0 +1,31 @@
+/* Above YouTube's header (2020), below its menus and dialogs (2200+). */
+:host { all: initial; position: fixed; z-index: 2100; top: 0; right: 0; }
+.ext-root { background: none; }
+
+.launcher {
+  position: fixed; right: 0; top: 45%; width: 36px; height: 40px; padding: 6px;
+  border: 1px solid var(--ext-divider); border-right: 0; border-radius: var(--ext-radius-md) 0 0 var(--ext-radius-md);
+  background: var(--ext-surface); box-shadow: var(--ext-shadow-md); cursor: pointer;
+}
+.launcher:hover { background: var(--ext-selected); }
+.launcher img { display: block; width: 100%; }
+
+.panel {
+  position: fixed; top: 64px; right: var(--ext-space-4); width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px);
+  display: flex; flex-direction: column; padding: 0; background: var(--ext-bg); box-shadow: var(--ext-shadow-md);
+}
+.panel > header { display: flex; align-items: center; justify-content: space-between; padding: var(--ext-space-3) var(--ext-space-4); border-bottom: 1px solid var(--ext-divider); }
+.panel > header img { height: 20px; }
+.body { overflow-y: auto; overscroll-behavior: contain; padding: var(--ext-space-4); display: grid; gap: var(--ext-space-4); }
+section { display: grid; gap: var(--ext-space-3); min-width: 0; }
+p { margin: 0; }
+[hidden] { display: none !important; }
+
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ext-space-3); }
+.metrics .ext-metric-value { font-size: var(--ext-text-lg); }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ext-space-2); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--ext-space-1); }
+
+.ext-table th, .ext-table td { padding: var(--ext-space-2); }
+.ext-table a { color: var(--ext-text); text-decoration: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ext-table a:hover { color: var(--ext-accent); text-decoration: underline; }

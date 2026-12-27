@@ -30,8 +30,10 @@ for (const [name, t] of Object.entries(themes)) {
   });
 }
 
-test('components use defined tokens and no raw colors', () => {
-  const css = read('components.css');
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
-  for (const [, v] of css.matchAll(/var\((--ext-[\w-]+)/g)) assert.ok(v in light, `${v} is not defined`);
-});
+for (const file of ['components.css', '../popup/popup.css', '../youtube/overlay.css']) {
+  test(`${file} uses defined tokens and no raw colors`, () => {
+    const css = read(file);
+    assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+    for (const [, v] of css.matchAll(/var\((--ext-[\w-]+)/g)) assert.ok(v in light, `${v} is not defined`);
+  });
+}

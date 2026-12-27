@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Extensa</title>
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="ext-root">
+  <header>
+    <img id="logo" height="24" alt="Extensa">
+    <p class="ext-muted">Explore Beyond the Views.</p>
+  </header>
+  <p id="status" role="status"></p>
+  <button id="go" class="ext-btn ext-btn-primary"></button>
+  <label class="setting"><span class="ext-label">Show Extensa on YouTube</span><input id="enabled" type="checkbox"></label>
+  <label class="setting"><span class="ext-label">Theme</span>
+    <select id="theme" class="ext-input">
+      <option value="auto">Automatic</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
+  <script src="popup.js"></script>
+</body>
+</html>

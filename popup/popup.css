@@ -1,0 +1,6 @@
+body { width: 300px; margin: 0; padding: var(--ext-space-4); display: grid; gap: var(--ext-space-3); }
+p { margin: 0; }
+header { display: grid; gap: var(--ext-space-1); padding-bottom: var(--ext-space-3); border-bottom: 1px solid var(--ext-divider); }
+.setting { display: flex; align-items: center; justify-content: space-between; min-height: var(--ext-control-height); }
+.setting select { width: 130px; }
+.setting input { width: 18px; height: 18px; margin: 0; accent-color: var(--ext-accent); }

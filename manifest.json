@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Extensa",
+  "version": "0.1.0",
+  "description": "Explore Beyond the Views. YouTube research and video insights, right on the page.",
+  "minimum_chrome_version": "111",
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
+  "action": { "default_popup": "popup/popup.html", "default_title": "Extensa" },
+  "permissions": ["storage", "activeTab"],
+  "content_scripts": [
+    { "matches": ["https://www.youtube.com/*"], "js": ["youtube/page.js"], "world": "MAIN" },
+    { "matches": ["https://www.youtube.com/*"], "js": ["youtube/metrics.js", "youtube/overlay.js"] }
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "resources": ["design/tokens.css", "design/components.css", "youtube/overlay.css", "assets/logo/*.svg"]
+    }
+  ]
+}
