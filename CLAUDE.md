@@ -29,22 +29,33 @@ Check: `node --test` (contrast, no raw colors, metric parsing). Visual check: op
 
 Plain JS, no build step. Load it: `chrome://extensions`, Developer mode, Load unpacked, pick this folder. After a code change, reload the extension and the YouTube tab.
 - `popup/`: status of the current tab, on/off switch, theme.
-- `youtube/page.js` runs in YouTube's own JS world and reads the player's data. `overlay.js` runs isolated, asks it through DOM events, and draws the panel in a shadow DOM.
+- `youtube/page.js` runs in YouTube's own JS world and reads the player's data and the sidebar's channel ids. `overlay.js` runs isolated, asks it through DOM events, and draws the panel in a shadow DOM.
 - `youtube/metrics.js`: pure parsing and math, unit tested.
 - No API key and no server. All data comes from the open YouTube page, so YouTube layout or text changes can break the video list (selectors in `videosOnPage`, formats in `metrics.js`). YouTube shows both "16M views / 1 day ago" and "16M / 1d ago".
 - Titles and tags are untrusted: use `textContent`, never `innerHTML`.
-- Settings in `chrome.storage.local`: `enabled`, `theme` (auto/light/dark), `open`.
+- Stored in `chrome.storage.local`: `enabled`, `theme` (auto/light/dark), `open`, `saved` (videos), `baselines` (channel medians, 24h cache).
+- Two scores, never mixed: "vs page" = views per day against the page median; "vs channel" = views against the median of the channel's ~30 latest uploads, fetched from its public Videos page (2 at a time, max 40 channels per page load).
+- `refresh()` polls every 1.5s while the panel is open. Each box redraws only when its data changes; the filter form is never redrawn, so typing keeps focus.
 
 ## Current state
 
-Working: popup, and a YouTube overlay with stats and tags for the current video or Short, plus all videos on the page ranked by views per day against the page median.
+Working: popup, and a YouTube overlay with:
+- Current video or Short: views, views per hour, like rate, vs channel, tags (copy), thumbnail link, save.
+- Videos on the page: filters (words, views, upload age, score), sorting, fading non-matches on YouTube itself, vs-channel scores, CSV export.
+- Saved list, kept in this browser only, with CSV export.
 Tested on live YouTube, signed out, in English: watch, search, channel, Shorts, in-app navigation. Not tested: signed in, home feed, live streams.
-Limits: English YouTube only; the video list skips Shorts; the panel covers part of the right column while open.
+Limits: English YouTube only; the video list skips Shorts; the panel covers part of the right column while open; old videos score high vs channel because baselines use recent uploads. Filters reset on a full page load.
 No font file is bundled: UI falls back to Segoe UI/system unless Inter is installed.
 Not started: dashboard, analytics pages, thumbnail gallery, download manager, settings page, onboarding.
 
+## Competitors (Chrome Web Store, 2026-12-27)
+
+Top 3 by users: vidIQ 4M, TubeBuddy 1M, Viewstats 100K. (1of10: 30K, closest to our outlier score.)
+Shared: stats on the page, competitor research. Their listings do not mention filtering the page's videos. Views-over-time and title/thumbnail history (Viewstats, 1of10) need a server that records data, so Extensa cannot offer them without a backend.
+
 ## Session log
 
+- 2026-12-27: Added filters, vs-channel score, saved list, CSV export. Chosen because they need no account, key or server.
 - 2026-12-27: Built popup and YouTube overlay. Reads the page instead of the YouTube Data API, so users need no API key.
 - 2026-12-27: Added brand spec, design tokens, components, logo set. Slate text and Deep Blue text are slightly darkened in light mode, because the exact brand values fall under readable contrast on pale blue.
 - 2026-12-27: Connected the folder to the GitHub repo and created this file.

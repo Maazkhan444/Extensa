@@ -37,12 +37,51 @@ globalThis.ExtensaMetrics = (() => {
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
   }
 
-  // Adds views per day and how it compares with the page's median video, fastest first.
+  // Adds views per day and how it compares with the page's median video.
   function rank(videos) {
     const rows = videos.map((v) => ({ ...v, perDay: viewsPerHour(v.views, v.ageHours) * 24 }));
     const typical = rows.length >= 3 ? median(rows.map((r) => r.perDay)) : 0;
-    return rows.map((r) => ({ ...r, ratio: typical ? r.perDay / typical : null })).sort((a, b) => b.perDay - a.perDay);
+    return rows.map((r) => ({ ...r, ratio: typical ? r.perDay / typical : null }));
   }
 
-  return { parseViews, parseAgeHours, parseMeta, viewsPerHour, rank };
+  // An empty filter value means "any". Videos without a score never pass a score filter.
+  function filterVideos(rows, { words = '', minViews = 0, maxAge = 0, minRatio = 0 }) {
+    const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
+    return rows.filter((r) => r.views >= minViews && (!maxAge || r.ageHours <= maxAge) && (!minRatio || r.ratio >= minRatio)
+      && wanted.every((w) => `${r.title} ${r.channel ?? ''}`.toLowerCase().includes(w)));
+  }
+
+  const ORDER = { perDay: (r) => -r.perDay, ratio: (r) => -(r.ratio ?? 0), views: (r) => -r.views, newest: (r) => r.ageHours };
+  const sortVideos = (rows, by) => [...rows].sort((a, b) => ORDER[by](a) - ORDER[by](b));
+
+  // Reads the latest uploads out of a channel's Videos page.
+  function channelVideos(html) {
+    const json = html.match(/var ytInitialData = (\{.*?\});<\/script>/s)?.[1];
+    const videos = [];
+    (function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      const card = node.lockupViewModel;
+      if (card) {
+        const rows = card.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows ?? [];
+        const meta = parseMeta(rows.flatMap((r) => r.metadataParts ?? []).map((p) => p.text?.content ?? ''));
+        if (meta) videos.push({ id: card.contentId, ...meta });
+      }
+      Object.values(node).forEach(walk);
+    })(json ? JSON.parse(json) : null);
+    return videos;
+  }
+
+  const CSV_COLUMNS = ['title', 'channel', 'url', 'views', 'viewsPerDay', 'ageDays', 'score', 'scoreComparedWith', 'savedOn'];
+  function toCsv(rows) {
+    const cell = (value) => {
+      let text = String(value ?? '');
+      if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`; // a title must not run as a spreadsheet formula
+      return `"${text.replaceAll('"', '""')}"`;
+    };
+    const line = (r) => [r.title, r.channel, `https://www.youtube.com/watch?v=${r.id}`, r.views, Math.round(r.perDay),
+      +(r.ageHours / 24).toFixed(1), r.ratio == null ? '' : +r.ratio.toFixed(2), r.ratio == null ? '' : r.basis, r.savedOn].map(cell).join(',');
+    return [CSV_COLUMNS.join(','), ...rows.map(line)].join('\r\n');
+  }
+
+  return { parseViews, parseAgeHours, parseMeta, viewsPerHour, median, rank, filterVideos, sortVideos, channelVideos, toCsv };
 })();

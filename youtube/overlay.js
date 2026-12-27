@@ -1,6 +1,6 @@
 (async () => {
-  const { parseMeta, viewsPerHour, rank } = globalThis.ExtensaMetrics;
-  const settings = await chrome.storage.local.get({ enabled: true, theme: 'auto', open: false });
+  const { parseMeta, viewsPerHour, median, rank, filterVideos, sortVideos, channelVideos, toCsv } = globalThis.ExtensaMetrics;
+  const settings = await chrome.storage.local.get({ enabled: true, theme: 'auto', open: false, saved: [], baselines: {} });
   const url = (path) => chrome.runtime.getURL(path);
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
   const full = new Intl.NumberFormat('en');
@@ -14,37 +14,96 @@
 
   // --- Reading YouTube ---
 
-  let playerVideo = null;
-  document.addEventListener('extensa:video', (e) => { playerVideo = JSON.parse(e.detail); });
+  let page = { video: null, channels: {} };
+  document.addEventListener('extensa:page', (e) => { page = JSON.parse(e.detail); });
 
   function currentVideo() {
     const id = location.pathname === '/watch' ? new URLSearchParams(location.search).get('v')
       : location.pathname.match(/^\/shorts\/([\w-]+)/)?.[1];
     if (!id) return null;
     document.dispatchEvent(new CustomEvent('extensa:request')); // answered synchronously by page.js
-    return playerVideo?.id === id ? playerVideo : { id, loading: true }; // the player lags behind the URL
+    return page.video?.id === id ? page.video : { id, loading: true }; // the player lags behind the URL
   }
 
+  const channelPath = (href) => href?.match(/\/(@[^/?#]+|channel\/[\w-]+)/)?.[1];
+
+  const cards = new Map(); // video id -> its card on the YouTube page
   function videosOnPage() {
-    const found = new Map();
+    const found = [];
+    cards.clear();
     for (const card of document.querySelectorAll('ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model')) {
       if (!card.checkVisibility()) continue; // YouTube keeps earlier pages hidden in the DOM
       const id = card.querySelector('a[href*="/watch?v="]')?.href.match(/[?&]v=([\w-]+)/)?.[1];
+      if (!id || cards.has(id)) continue;
       const title = card.querySelector('#video-title, h3')?.textContent.trim();
       const pieces = [...card.querySelectorAll(':is(#metadata-line, yt-content-metadata-view-model) span')]
         .filter((s) => !s.querySelector('span')).map((s) => s.textContent);
       const meta = parseMeta(pieces);
-      if (id && title && meta) found.set(id, { id, title, ...meta });
+      if (!title || !meta) continue;
+      const link = [...card.querySelectorAll('a[href^="/@"], a[href^="/channel/"]')].find((a) => a.textContent.trim());
+      const onChannel = channelPath(location.pathname);
+      cards.set(id, card);
+      found.push({
+        id, title, ...meta,
+        channel: link?.textContent.trim() ?? (onChannel ? decodeURIComponent(onChannel) : pieces.length > 2 ? pieces[0].trim() : ''),
+        path: channelPath(link?.getAttribute('href')) ?? onChannel ?? (page.channels[id] && `channel/${page.channels[id]}`),
+      });
     }
-    return [...found.values()];
+    return found;
   }
 
+  // --- Channel scores ---
+  // Usual views = the median of a channel's latest uploads (about 30), read from its public Videos page.
+
+  const DAY = 864e5;
+  const queue = [];
+  const asked = new Set();
+  let running = 0;
+
+  // Returns { usual } once known (usual is null when it cannot be worked out), or undefined while loading.
+  function baseline(path) {
+    const known = settings.baselines[path];
+    if (known && Date.now() - known.at < DAY) return known;
+    // shortcut: 40 channels per page load to go easy on YouTube, raise it if long lists need more
+    if (!asked.has(path) && asked.size >= 40) return { usual: null };
+    if (!asked.has(path)) { asked.add(path); queue.push(path); pump(); }
+    return undefined;
+  }
+
+  async function pump() {
+    if (running >= 2 || !queue.length) return;
+    running++;
+    const path = queue.shift();
+    let usual = null;
+    try {
+      const response = await fetch(`/${path}/videos`);
+      const videos = response.ok ? channelVideos(await response.text()) : [];
+      if (videos.length >= 3) usual = median(videos.map((v) => v.views));
+    } catch { /* offline or blocked: shown as no score */ }
+    const now = Date.now();
+    settings.baselines = Object.fromEntries(Object.entries({ ...settings.baselines, [path]: { usual, at: now } }).filter(([, b]) => now - b.at < DAY));
+    // A failure is kept for this page only, so the next visit tries again.
+    chrome.storage.local.set({ baselines: Object.fromEntries(Object.entries(settings.baselines).filter(([, b]) => b.usual)) });
+    running--;
+    refresh();
+    pump();
+  }
+
+  const againstChannel = (views, path) => {
+    const usual = path && baseline(path)?.usual;
+    return usual ? views / usual : null;
+  };
+
   // --- Drawing ---
+
+  let showSaved = false;
+  let byChannel = false;
 
   const logo = el('img', { alt: 'Extensa' });
   const body = el('div', { className: 'body' });
   const close = el('button', { className: 'ext-btn', textContent: 'Close', onclick: () => setOpen(false) });
-  const panel = el('div', { className: 'ext-panel panel' }, el('header', {}, logo, close), body);
+  const savedTab = el('button', { className: 'ext-btn', onclick: () => { showSaved = !showSaved; refresh(); body.scrollTop = 0; } });
+  const panel = el('div', { className: 'ext-panel panel' }, el('header', {}, logo, el('div', { className: 'actions' }, savedTab, close)), body);
   panel.setAttribute('role', 'region');
   panel.setAttribute('aria-label', 'Extensa research panel');
   const launcher = el('button', { className: 'launcher', title: 'Open Extensa', onclick: () => setOpen(true) },
@@ -64,12 +123,52 @@
     el('span', { className: 'ext-label ext-muted', textContent: label }),
     el('span', { className: 'ext-metric-value', textContent: value }));
 
+  const score = (ratio) => (ratio == null ? '–' : ratio >= 100 ? '100x+' : `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}x`);
+
+  function toggleSaved(row) {
+    const { path, ...video } = row;
+    const saved = settings.saved.some((s) => s.id === row.id) ? settings.saved.filter((s) => s.id !== row.id)
+      : [{ ...video, savedOn: new Date().toISOString().slice(0, 10) }, ...settings.saved];
+    settings.saved = saved;
+    chrome.storage.local.set({ saved });
+    refresh();
+  }
+
+  function saveButton(row, className, labels) {
+    const isSaved = settings.saved.some((s) => s.id === row.id);
+    const button = el('button', { className, textContent: labels[+isSaved], title: isSaved ? 'Remove from saved' : 'Save video', onclick: () => toggleSaved(row) });
+    button.setAttribute('aria-pressed', isSaved);
+    button.setAttribute('aria-label', `${isSaved ? 'Remove from saved' : 'Save'}: ${row.title}`);
+    return button;
+  }
+
+  function exportCsv(rows, name) {
+    const link = el('a', { href: URL.createObjectURL(new Blob(['\ufeff', toCsv(rows)], { type: 'text/csv' })), download: `extensa-${name}-${new Date().toISOString().slice(0, 10)}.csv` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1e4);
+  }
+
+  function table(rows, scoreTitle) {
+    const num = (text) => el('td', { className: 'ext-num', textContent: text });
+    return el('table', { className: 'ext-table' },
+      el('thead', {}, el('tr', {}, el('th', { textContent: 'Video' }), ...['Views', 'Per day', scoreTitle].map((t) => el('th', { className: 'ext-num', textContent: t })))),
+      el('tbody', {}, ...rows.map((v) => el('tr', {},
+        el('td', {}, el('div', { className: 'video-cell' }, saveButton(v, 'star', ['☆', '★']),
+          el('a', { href: `/watch?v=${v.id}`, target: '_blank', title: [v.title, v.channel].filter(Boolean).join('\n'), textContent: v.title }))),
+        num(compact.format(v.views)), num(compact.format(v.perDay)),
+        el('td', { className: 'ext-num' }, v.ratio == null ? (v.loading ? '…' : '–') : el('span', { className: 'ext-badge', title: `Compared with ${v.basis}`, textContent: score(v.ratio) }))))));
+  }
+
   function videoSection(v) {
     const heading = el('h2', { className: 'ext-heading', textContent: 'This video' });
     if (v.loading) return el('section', {}, heading, el('p', { className: 'ext-muted', textContent: 'Reading video data…' }));
     const views = Number(v.views) || 0;
     const published = v.published && new Date(v.published);
-    const perHour = views && published && viewsPerHour(views, (Date.now() - published) / 36e5);
+    const ageHours = published && (Date.now() - published) / 36e5;
+    const perHour = views && published && viewsPerHour(views, ageHours);
+    const path = v.channelId && `channel/${v.channelId}`;
+    const ratio = againstChannel(views, path);
+    const row = { id: v.id, title: v.title, channel: v.channel, views, ageHours, perDay: perHour * 24, ratio, basis: 'channel' };
     const tags = v.tags ?? [];
     const copy = el('button', { className: 'ext-btn', textContent: 'Copy tags', onclick: async () => {
       await navigator.clipboard.writeText(tags.join(', ')).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Copy failed'; });
@@ -79,45 +178,118 @@
       el('div', { className: 'metrics' },
         metric('Views', views ? compact.format(views) : '–', full.format(views)),
         metric('Views per hour', perHour ? compact.format(perHour) : '–', 'Lifetime average since publishing'),
-        metric('Like rate', v.likes && views ? `${(v.likes / views * 100).toFixed(1)}%` : '–', v.likes ? `${full.format(v.likes)} likes, as a share of views` : 'Not available')),
+        metric('Like rate', v.likes && views ? `${(v.likes / views * 100).toFixed(1)}%` : '–', v.likes ? `${full.format(v.likes)} likes, as a share of views` : 'Not available'),
+        metric('vs channel', path && !baseline(path) ? '…' : score(ratio), 'Views compared with the usual views of this channel’s latest uploads. Old videos score higher because they had more time.')),
       el('p', { className: 'ext-muted', textContent: [published && `Published ${published.toLocaleDateString('en', { dateStyle: 'medium' })}`, v.category].filter(Boolean).join(' · ') }),
+      el('div', { className: 'actions' }, perHour ? saveButton(row, 'ext-btn', ['Save video', 'Saved']) : null,
+        v.thumbnail ? el('a', { className: 'ext-btn', href: v.thumbnail, target: '_blank', textContent: 'Open thumbnail' }) : null),
       el('div', { className: 'section-head' }, el('span', { className: 'ext-label', textContent: `Tags (${tags.length})` }), tags.length ? copy : null),
       tags.length ? el('div', { className: 'tags' }, ...tags.map((t) => el('span', { className: 'ext-badge', textContent: t })))
         : el('p', { className: 'ext-muted', textContent: 'The creator added no tags.' }));
   }
 
-  function pageSection(videos) {
-    const heading = el('h2', { className: 'ext-heading', textContent: `Videos on this page (${videos.length})` });
-    if (!videos.length) {
-      return el('section', {}, heading, el('p', { className: 'ext-muted', textContent: 'No videos with a view count and date here. Try a search or a channel’s Videos tab. Extensa reads YouTube in English only for now.' }));
-    }
-    const num = (text) => el('td', { className: 'ext-num', textContent: text });
-    const rows = rank(videos).map((v) => el('tr', {},
-      el('td', {}, el('a', { href: `/watch?v=${v.id}`, target: '_blank', title: v.title, textContent: v.title })),
-      num(compact.format(v.views)), num(compact.format(v.perDay)),
-      el('td', { className: 'ext-num' }, v.ratio == null ? '–' : el('span', { className: 'ext-badge', textContent: `${v.ratio >= 10 ? Math.round(v.ratio) : v.ratio.toFixed(1)}x` }))));
+  // --- Filters ---
+  // Built once and kept, so typing is never interrupted when the list redraws.
+
+  function choice(label, options) {
+    const select = el('select', { className: 'ext-input', onchange: () => refresh() }, ...options.map(([value, textContent]) => el('option', { value, textContent })));
+    return { select, field: el('label', { className: 'ext-field' }, el('span', { className: 'ext-label', textContent: label }), select) };
+  }
+  const words = el('input', { className: 'ext-input', type: 'search', placeholder: 'Words in title or channel', oninput: () => refresh() });
+  words.setAttribute('aria-label', 'Words in title or channel');
+  const minViews = choice('Views', [['', 'Any'], [1e4, '10K or more'], [1e5, '100K or more'], [1e6, '1M or more'], [1e7, '10M or more']]);
+  const maxAge = choice('Uploaded', [['', 'Any time'], [24, 'Last 24 hours'], [168, 'Last 7 days'], [730, 'Last month'], [4380, 'Last 6 months'], [8760, 'Last year']]);
+  const minRatio = choice('Score', [['', 'Any'], [1.5, '1.5x or more'], [2, '2x or more'], [5, '5x or more'], [10, '10x or more']]);
+  const order = choice('Sort by', [['perDay', 'Views per day'], ['ratio', 'Score'], ['views', 'Views'], ['newest', 'Newest']]);
+  const fade = el('input', { type: 'checkbox', onchange: () => refresh() });
+  const reset = el('button', { className: 'ext-btn', type: 'button', textContent: 'Reset', onclick: () => {
+    for (const field of [words, minViews.select, maxAge.select, minRatio.select]) field.value = '';
+    fade.checked = false;
+    refresh();
+  } });
+  const filters = el('div', { className: 'filters' }, words, minViews.field, maxAge.field, minRatio.field, order.field,
+    el('div', { className: 'section-head wide' }, el('label', { className: 'check' }, fade, 'Fade non-matching videos on YouTube'), reset));
+
+  const videoBox = el('div', { className: 'video-box' });
+  const listBox = el('div');
+  const savedBox = el('div');
+  body.append(videoBox, filters, listBox, savedBox);
+
+  function pageSection(all, shown) {
+    const heading = el('h2', { className: 'ext-heading', textContent: `Videos on this page (${shown.length === all.length ? all.length : `${shown.length} of ${all.length}`})` });
+    const channelButton = el('button', { className: 'ext-btn', textContent: 'Score vs channel', title: 'Compare each video with its own channel’s usual views', onclick: () => { byChannel = !byChannel; refresh(); } });
+    channelButton.setAttribute('aria-pressed', byChannel);
     return el('section', {}, heading,
-      el('p', { className: 'ext-muted', textContent: 'Fastest first. “vs page” compares views per day with the middle video on this page. Ages are rounded by YouTube, so rates are estimates.' }),
-      el('table', { className: 'ext-table' },
-        el('thead', {}, el('tr', {}, el('th', { textContent: 'Video' }), ...['Views', 'Per day', 'vs page'].map((t) => el('th', { className: 'ext-num', textContent: t })))),
-        el('tbody', {}, ...rows)));
+      el('div', { className: 'actions' }, channelButton,
+        shown.length ? el('button', { className: 'ext-btn', textContent: 'Export CSV', onclick: () => exportCsv(shown, 'videos') }) : null),
+      el('p', { className: 'ext-muted', textContent: byChannel
+        ? 'Score: views compared with the usual views of the same channel’s latest uploads. 5x means five times its normal. Old videos score higher because they had more time.'
+        : 'Score: views per day compared with the middle video on this page. Ages are rounded by YouTube, so rates are estimates.' }),
+      shown.length ? table(shown, byChannel ? 'vs channel' : 'vs page') : el('p', { textContent: 'No videos match these filters.' }));
+  }
+
+  const emptyPage = () => el('p', { className: 'ext-muted', textContent: 'No videos with a view count and date here. Try a search or a channel’s Videos tab. Extensa reads YouTube in English only for now.' });
+
+  function savedSection() {
+    const rows = settings.saved;
+    return el('section', {}, el('h2', { className: 'ext-heading', textContent: `Saved videos (${rows.length})` }),
+      el('p', { className: 'ext-muted', textContent: rows.length ? 'Numbers are from the day you saved each video. Stored only in this browser.' : 'Nothing saved yet. Click the star next to any video to keep it here.' }),
+      rows.length ? el('div', { className: 'actions' }, el('button', { className: 'ext-btn', textContent: 'Export CSV', onclick: () => exportCsv(rows, 'saved') })) : null,
+      rows.length ? table(rows, 'Score') : null);
   }
 
   // --- State ---
 
-  let drawn = '';
+  const drawn = new Map();
+  function draw(box, state, build) {
+    const key = JSON.stringify(state);
+    if (drawn.get(box) === key) return;
+    drawn.set(box, key);
+    // Redrawing replaces the buttons, so give keyboard focus back to the matching one.
+    const focusables = () => [...box.querySelectorAll('button, a')];
+    const at = focusables().indexOf(host.shadowRoot.activeElement);
+    box.replaceChildren(...[build()].filter(Boolean));
+    if (at >= 0) focusables()[at]?.focus();
+  }
+
+  function unfade() {
+    for (const card of document.querySelectorAll('[data-extensa-faded]')) {
+      card.style.opacity = '';
+      card.removeAttribute('data-extensa-faded');
+    }
+  }
+
   function refresh() {
-    if (!settings.enabled || !settings.open || document.hidden) return;
+    if (document.hidden) return;
+    if (!settings.enabled || !settings.open) return unfade();
+    const savedIds = settings.saved.map((s) => s.id);
+    savedTab.textContent = showSaved ? 'Back to page' : `Saved (${savedIds.length})`;
+    savedBox.hidden = !showSaved;
+    videoBox.hidden = listBox.hidden = filters.hidden = showSaved;
+    if (showSaved) { unfade(); return draw(savedBox, settings.saved, savedSection); }
+
     const video = currentVideo();
-    const videos = videosOnPage();
-    const state = JSON.stringify([video, videos]);
-    if (state === drawn) return;
-    drawn = state;
-    body.replaceChildren(...(video ? [videoSection(video)] : []), pageSection(videos));
+    videoBox.hidden = !video;
+    const usual = video?.channelId && baseline(`channel/${video.channelId}`);
+    draw(videoBox, [video, usual, savedIds.includes(video?.id)], () => video && videoSection(video));
+
+    let all = rank(videosOnPage()).map((v) => ({ ...v, basis: 'page' }));
+    if (byChannel) {
+      all = all.map((v) => ({ ...v, basis: 'channel', ratio: againstChannel(v.views, v.path), loading: Boolean(v.path && !baseline(v.path)) }));
+    }
+    const shown = sortVideos(filterVideos(all, { words: words.value, minViews: +minViews.select.value, maxAge: +maxAge.select.value, minRatio: +minRatio.select.value }), order.select.value);
+    filters.hidden = !all.length;
+    draw(listBox, [all.length, shown, byChannel, savedIds], () => (all.length ? pageSection(all, shown) : emptyPage()));
+
+    unfade();
+    if (fade.checked) {
+      const keep = new Set(shown.map((v) => v.id));
+      for (const [id, card] of cards) if (!keep.has(id)) { card.style.opacity = '0.2'; card.setAttribute('data-extensa-faded', ''); }
+    }
   }
 
   function apply() {
-    if (!settings.enabled) return host.remove();
+    if (!settings.enabled) { unfade(); return host.remove(); }
     const theme = settings.theme === 'auto' ? (document.documentElement.hasAttribute('dark') ? 'dark' : 'light') : settings.theme;
     host.dataset.theme = theme;
     logo.src = url(`assets/logo/logo-${theme}.svg`);
@@ -136,7 +308,7 @@
 
   chrome.storage.onChanged.addListener((changes) => {
     // "open" is remembered for the next page load but does not pop panels open in other tabs.
-    for (const key of ['enabled', 'theme']) if (changes[key]) settings[key] = changes[key].newValue;
+    for (const key of ['enabled', 'theme', 'saved']) if (changes[key]) settings[key] = changes[key].newValue;
     apply();
   });
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
